@@ -1,6 +1,7 @@
 import { LightningElement, api, track } from 'lwc';
 import { ShowToastEvent } from 'lightning/platformShowToastEvent';
 import { CloseActionScreenEvent } from 'lightning/actions';
+import getCredentials from '@salesforce/apex/CredentialController.getCredentials';
 import revealCredentials from '@salesforce/apex/CredentialController.revealCredentials';
 import saveCredentials from '@salesforce/apex/CredentialController.saveCredentials';
 
@@ -13,6 +14,7 @@ export default class ShowCredentials extends LightningElement {
 
     @track credentials = { username: '', password: '' };
     @track _state = VIEW;
+    @track _stateBeforeEdit = VIEW;
     @track isLoading = false;
     @track errorMessage = '';
 
@@ -21,12 +23,29 @@ export default class ShowCredentials extends LightningElement {
     get isEditing()  { return this._state === EDITING; }
 
     handleReveal() {
-        this._fetchCredentials().then(() => { this._state = REVEALED; });
+        this.isLoading = true;
+        this.errorMessage = '';
+        revealCredentials({ accountId: this.recordId })
+            .then(result => {
+                this.credentials = { username: result.username, password: result.password };
+                this._state = REVEALED;
+            })
+            .catch(error => { this.errorMessage = error.body?.message ?? 'An error occurred.'; })
+            .finally(() => { this.isLoading = false; });
     }
 
     handleEdit() {
+        this.errorMessage = '';
+        this._stateBeforeEdit = this._state;
         if (this._state === VIEW) {
-            this._fetchCredentials().then(() => { this._state = EDITING; });
+            this.isLoading = true;
+            getCredentials({ accountId: this.recordId })
+                .then(result => {
+                    this.credentials = { username: result.username, password: result.password };
+                    this._state = EDITING;
+                })
+                .catch(error => { this.errorMessage = error.body?.message ?? 'An error occurred.'; })
+                .finally(() => { this.isLoading = false; });
         } else {
             this._state = EDITING;
         }
@@ -52,16 +71,11 @@ export default class ShowCredentials extends LightningElement {
             .finally(() => { this.isLoading = false; });
     }
 
-    handleCancel() { this._state = this.credentials.username ? REVEALED : VIEW; }
+    handleCancel() {
+        this._state = this._stateBeforeEdit;
+    }
 
-    handleClose() { this.dispatchEvent(new CloseActionScreenEvent()); }
-
-    _fetchCredentials() {
-        this.isLoading = true;
-        this.errorMessage = '';
-        return revealCredentials({ accountId: this.recordId })
-            .then(result => { this.credentials = { username: result.username, password: result.password }; })
-            .catch(error => { this.errorMessage = error.body?.message ?? 'An error occurred.'; })
-            .finally(() => { this.isLoading = false; });
+    handleClose() {
+        this.dispatchEvent(new CloseActionScreenEvent());
     }
 }
